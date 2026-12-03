@@ -352,6 +352,69 @@ local function getLobby()
     end
 end
 
+do -- ═══ [CWH SCOPE] G0: ЗВУК ЩЕЛЧКА UI (TouchSFX из Overdrive) ═══
+-- [v1.8] Щелчок при: телефонных кнопках (Invis/Kill/Fling/KillSheriff/SG/Shoot Murderer),
+-- кнопке открытия меню, переключении вкладок и нажатии кнопок в меню (на телефоне и на ПК).
+-- Сам звук — тот же TouchSFX, что играет в Overdrive: rbxassetid://3868133279.
+local clickSound = Instance.new("Sound")
+clickSound.Name = "CWH_ClickSFX"
+clickSound.SoundId = "rbxassetid://3868133279"
+clickSound.Volume = 0.4
+clickSound.PlaybackSpeed = 1.15
+clickSound.Parent = game:GetService("SoundService")
+
+getgenv().CWH_ClickSoundOn = true
+getgenv().CWH_ClickSound = function()
+    if not getgenv().CWH_ClickSoundOn then return end
+    pcall(function()
+        clickSound.TimePosition = 0
+        clickSound:Play()
+    end)
+end
+
+-- все кнопки внутри меню Obsidian: вкладки + обычные кнопки — щелчок на каждое нажатие
+task.spawn(function()
+    local core = gethui and gethui() or game:GetService("CoreGui")
+    local gui = nil
+    for _ = 1, 40 do
+        for _, g in ipairs(core:GetChildren()) do
+            if g:IsA("ScreenGui") and (g.Name:lower():find("obsidian") or g.Name:lower():find("fluent")) then
+                gui = g
+                break
+            end
+        end
+        if not gui then
+            pcall(function()
+                local pg = LocalPlayer:FindFirstChild("PlayerGui")
+                if pg then
+                    for _, g in ipairs(pg:GetChildren()) do
+                        if g:IsA("ScreenGui") and (g.Name:lower():find("obsidian") or g.Name:lower():find("fluent")) then
+                            gui = g
+                            break
+                        end
+                    end
+                end
+            end)
+        end
+        if gui then break end
+        task.wait(0.25)
+    end
+    if not gui then return end
+    local function hookBtn(b)
+        if b:IsA("TextButton") or b:IsA("ImageButton") then
+            if not b:GetAttribute("CWH_ClickHooked") then
+                b:SetAttribute("CWH_ClickHooked", true)
+                b.MouseButton1Click:Connect(function()
+                    getgenv().CWH_ClickSound()
+                end)
+            end
+        end
+    end
+    for _, d in ipairs(gui:GetDescendants()) do hookBtn(d) end
+    gui.DescendantAdded:Connect(hookBtn)
+end)
+end -- [CWH SCOPE] G0
+
 
 -- ═══ WINDOW (Obsidian): название crows hub ═══
 local Window = Fluent:CreateWindow({
@@ -1943,7 +2006,7 @@ end
 function PulseTab.create(environment, hub, name, icon, context)
 	local tab = {_curSub = nil, _subSelectFn = nil}
 	local window, nova, translator, layout = hub.W, hub.Nova, context.translator, context.layout
-	if hub.dead or not window or (environment.getgenv and environment.getgenv().__CROW_NO_PULSE_UI) then return emptyPulseTab() end
+	if hub.dead or not window then return emptyPulseTab() end
 
 	local function findTab(target)
 		if hub.NovaTabs[target] then return hub.NovaTabs[target] end
