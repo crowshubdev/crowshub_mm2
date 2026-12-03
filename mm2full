@@ -19,7 +19,6 @@ pcall(function()
 end)
 getgenv().CWH_Window = nil
 getgenv().__CROW_NO_PULSE_UI = nil -- старый флаг скрытия UI больше не нужен
-getgenv().CROWS_LOGO_ID = 129191507760743
 task.wait(0.25)
 do -- [CROWS FULL] ядро Pulse (do-обёртка: освободить лимит 200 локалов)
 local FovSettings = {}
@@ -158,6 +157,7 @@ function Layout.create()
 			{name = "Sheriff", icon = "shield", group = "Combat", desc = "Silent aim, aimbot and gun tools"},
 			{name = "Murderer", icon = "swords", group = "Combat", desc = "Kill aura, knife throws and targets"},
 			{name = "Player", icon = "user-round", group = "Player", desc = "Movement, speed and protection"},
+			{name = "Crows", icon = "sparkles", group = "Player", desc = "Crows Hub features"},
 			{name = "Visuals", icon = "eye", group = "Player", desc = "ESP, world lighting and effects", subs = {
 				{key = "ESP", label = "ESP"},
 				{key = "World", label = "World"},
@@ -394,7 +394,7 @@ function Layout.create()
 			Combat = {"Murderer", "Sheriff"},
 			Economy = {"Teleport", "Farm"},
 			Fun = {"Animations", "Troll", "Music"},
-			Player = {"Visuals", "Player"},
+			Player = {"Visuals", "Player", "Crows"},
 			System = {"Mobile", "Config Hub", "Settings", "Server"},
 		},
 		collapsed = {
@@ -435,7 +435,7 @@ local PulseWindow = {}
 function PulseWindow.create(environment, nova, layout, parent)
 	local window = nova:CreateWindow({
 		Title = "Crows Hub", Subtitle = "Murder Mystery 2", Footer = "Full", Initial = "C",
-		GuiName = "PulseMM2Hub", Parent = parent, Logo = (environment.getgenv().CROWS_LOGO_ID and environment.getgenv().CROWS_LOGO_ID ~= 0) and ("rbxassetid://" .. tostring(environment.getgenv().CROWS_LOGO_ID)) or "rbxassetid://102076719808486",
+		GuiName = "PulseMM2Hub", Parent = parent, Logo = "rbxassetid://129191507760743",
 		LogoGlow = environment.Color3.fromRGB(255, 122, 26), Accent = environment.Color3.fromRGB(214, 68, 88),
 		Size = environment.Vector2.new(812, 584), Key = environment.Enum.KeyCode.LeftControl,
 		SidebarWidth = 208, Scale = 0.86, Density = "Compact", SearchText = "Search", Blur = false,
@@ -53400,12 +53400,23 @@ local crowTab = nil
 do
     local PTab, PHub, PCtx = getgenv().__pulseTabFactory, getgenv().__pulseHub, getgenv().__pulseCtx
     if PTab and PHub and PCtx then
-        pcall(function()
+        local okC, errC = pcall(function()
+            -- Таб "Crows" создаётся самим Пульсом при boot (добавлен в список табов,
+            -- группа Player) и лежит в PHub.NovaTabs["Crows"] — здесь только обёртка.
             crowTab = PTab.create(getfenv(), PHub, "Crows", "sparkles", PCtx)
         end)
+        if not okC then
+            print("[CROWS HUB FULL] таб Crows: ошибка create: " .. tostring(errC))
+            crowTab = nil
+        elseif crowTab and not crowTab.Native then
+            print("[CROWS HUB FULL] таб Crows: вернулась заглушка (нет в NovaTabs)")
+            crowTab = nil
+        end
+    else
+        print("[CROWS HUB FULL] экспорты Пульса не найдены (PTab/PHub/PCtx)")
     end
     if not crowTab then
-        Notify("Crows Hub", "Таб Crows не создался — фичи работают без меню", nil, 6)
+        Notify("Crows Hub", "Таб Crows недоступен — фичи работают без меню", nil, 6)
     end
 end
 
@@ -53501,6 +53512,45 @@ if crowTab then
         return adapter
     end
     Tabs.Crows, Tabs.Troll, Tabs.Other, Tabs.Main, Tabs.Combat = adapter, adapter, adapter, adapter, adapter
+else
+    -- МЁРТВЫЙ АДАПТЕР: колбэки фич выполняются (состояние инициализируется),
+    -- но UI нет — наш блок дальше НЕ падает (в прошлый раз FOV уронил всё).
+    local dead = {}
+    function dead:AddSection(_, _) return dead end
+    function dead:AddButton(_, a, b)
+        local o = b or a or {}
+        if o.Callback then task.spawn(o.Callback) end
+        return dead
+    end
+    function dead:AddInput(_, _, o)
+        o = o or {}
+        if o.Callback then task.spawn(o.Callback, "") end
+        return dead
+    end
+    function dead:AddToggle(_, _, o)
+        o = o or {}
+        if o.Callback then task.spawn(o.Callback, o.Default == true) end
+        local proxy = {}
+        function proxy:OnChanged(_, f)
+            if f then task.spawn(f, o.Default == true) end
+            return proxy
+        end
+        return proxy
+    end
+    function dead:AddSlider(_, _, o)
+        o = o or {}
+        if o.Callback then task.spawn(o.Callback, tonumber(o.Default) or 0) end
+        return dead
+    end
+    function dead:AddDropdown(_, _, o)
+        o = o or {}
+        if o.Callback then task.spawn(o.Callback, tostring(o.Default or "")) end
+        local proxy = {}
+        function proxy:SetValues(_) return proxy end
+        function proxy:Set(_) return proxy end
+        return proxy
+    end
+    Tabs.Crows, Tabs.Troll, Tabs.Other, Tabs.Main, Tabs.Combat = dead, dead, dead, dead, dead
 end
 
 -- ═══ MAIN ═══
