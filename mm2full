@@ -52810,7 +52810,7 @@ function PulseApplication.create(environment, parent, versions)
 		player = players.LocalPlayer, players = players, runService = runService, connect = connect, applyHooks = context.applyHooks})
 	local server = PulseTab.create(environment, hub, "Server", "globe-simplified", context)
 	do
-		local __crowG = environment.getgenv()
+		local __crowG = environment.getgenv() -- это таблица песочницы Пульса (см. OfflineEnvironment)
 		__crowG.__pulseTabFactory = PulseTab
 		__crowG.__pulseHub = hub
 		__crowG.__pulseCtx = context
@@ -53006,8 +53006,8 @@ function PulseApplication.create(environment, parent, versions)
 end
 
 if game then
-	local _, diagnostics = PulseApplication.start(getfenv(), game)
-	if getgenv then getgenv().__pulseDiagnostics = diagnostics end
+	local __crowApp, __crowDiag = PulseApplication.start(getfenv(), game)
+	if getgenv then getgenv().__crowApp = __crowApp end
 end
 
 local __pulseExports = {
@@ -53399,7 +53399,14 @@ end -- [CWH SCOPE] G0
 local crowTab = nil
 local Tabs = {}
 do
-    local PHub = getgenv().__pulseHub
+    -- Экспорты: Пульс строит СВОЮ песочницу (у него environment.getgenv возвращает
+    -- саму песочницу, а не наш getgenv — поэтому старые экспорты «не находились»).
+    -- Путь 1 (надёжный): application, возвращённый start() в наш чанк → app.hub.
+    -- Путь 2 (запасной): таблица песочницы getgenv().PulseOfflineEnvironment —
+    -- туда B5 писал __pulseHub/__pulseTabFactory/__pulseCtx.
+    local app = getgenv().__crowApp
+    local sandbox = getgenv().PulseOfflineEnvironment
+    local PHub = (app and app.hub) or (sandbox and sandbox.__pulseHub) or nil
     -- ПРИОРИТЕТ 1: нативный таб из NovaTabs (его создал boot Пульса — таб в его
     -- списке, группа Player). Контролы строим теми же вызовами, какими Пульс
     -- строит свои (createSection → destination:Section{Title=...}, затем
@@ -53414,11 +53421,12 @@ do
             for k in pairs(PHub.NovaTabs) do keys[#keys + 1] = tostring(k) end
             print("[CROWS HUB FULL] в NovaTabs нет Crows; ключи: " .. table.concat(keys, ", "))
         else
-            print("[CROWS HUB FULL] PHub/NovaTabs недоступны")
+            print("[CROWS HUB FULL] hub недоступен: __crowApp=" .. tostring(app ~= nil) .. ", песочница=" .. tostring(sandbox ~= nil))
         end
-        -- ПРИОРИТЕТ 2: обёртка Пульса (PulseTab.create)
-        local PTab, PCtx = getgenv().__pulseTabFactory, getgenv().__pulseCtx
-        if PTab and PCtx then
+        -- ПРИОРИТЕТ 2: обёртка Пульса (PulseTab.create) — фабрика/контекст из песочницы
+        local PTab = (sandbox and sandbox.__pulseTabFactory) or nil
+        local PCtx = (sandbox and sandbox.__pulseCtx) or nil
+        if PTab and PCtx and PHub then
             local okC, errC = pcall(function()
                 crowTab = PTab.create(getfenv(), PHub, "Crows", "sparkles", PCtx)
             end)
@@ -53429,7 +53437,7 @@ do
                 crowTab = nil
             end
         else
-            print("[CROWS HUB FULL] экспорты Пульса не найдены (PTab/PCtx)")
+            print("[CROWS HUB FULL] фабрика табов недоступна (PTab/PCtx)")
         end
     end
 
