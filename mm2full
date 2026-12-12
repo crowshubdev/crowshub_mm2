@@ -53397,43 +53397,180 @@ end -- [CWH SCOPE] G0
 -- ═══ [CROWS FULL] НАШ ТАБ «Crows» В МЕНЮ ПУЛЬСА + ШИМ OBSIDIAN ═══
 -- ═══════════════════════════════════════════════════════════════
 local crowTab = nil
-do
-    local PTab, PHub, PCtx = getgenv().__pulseTabFactory, getgenv().__pulseHub, getgenv().__pulseCtx
-    if PTab and PHub and PCtx then
-        local okC, errC = pcall(function()
-            -- Таб "Crows" создаётся самим Пульсом при boot (добавлен в список табов,
-            -- группа Player) и лежит в PHub.NovaTabs["Crows"] — здесь только обёртка.
-            crowTab = PTab.create(getfenv(), PHub, "Crows", "sparkles", PCtx)
-        end)
-        if not okC then
-            print("[CROWS HUB FULL] таб Crows: ошибка create: " .. tostring(errC))
-            crowTab = nil
-        elseif crowTab and not crowTab.Native then
-            print("[CROWS HUB FULL] таб Crows: вернулась заглушка (нет в NovaTabs)")
-            crowTab = nil
-        end
-    else
-        print("[CROWS HUB FULL] экспорты Пульса не найдены (PTab/PHub/PCtx)")
-    end
-    if not crowTab then
-        Notify("Crows Hub", "Таб Crows недоступен — фичи работают без меню", nil, 6)
-    end
-end
-
--- Шим: сегменты фич написаны под Obsidian (AddToggle/AddSlider/...),
--- переводим вызовы в нативные контролы Пульса (они сами сохраняются в конфиг).
 local Tabs = {}
-if crowTab then
-    local adapter = {}
-    local function vals(list)
-        local r = {}
-        for _, v in ipairs(list or {}) do r[#r + 1] = { code = tostring(v), label = tostring(v) } end
-        return r
+do
+    local PHub = getgenv().__pulseHub
+    -- ПРИОРИТЕТ 1: нативный таб из NovaTabs (его создал boot Пульса — таб в его
+    -- списке, группа Player). Контролы строим теми же вызовами, какими Пульс
+    -- строит свои (createSection → destination:Section{Title=...}, затем
+    -- section:Toggle{Text=...} и т.д. — формы скопированы из его кода).
+    local nat = (PHub and type(PHub.NovaTabs) == "table") and PHub.NovaTabs["Crows"] or nil
+    local crowMode = "none"
+    if nat then
+        crowMode = "native"
+    else
+        if PHub and type(PHub.NovaTabs) == "table" then
+            local keys = {}
+            for k in pairs(PHub.NovaTabs) do keys[#keys + 1] = tostring(k) end
+            print("[CROWS HUB FULL] в NovaTabs нет Crows; ключи: " .. table.concat(keys, ", "))
+        else
+            print("[CROWS HUB FULL] PHub/NovaTabs недоступны")
+        end
+        -- ПРИОРИТЕТ 2: обёртка Пульса (PulseTab.create)
+        local PTab, PCtx = getgenv().__pulseTabFactory, getgenv().__pulseCtx
+        if PTab and PCtx then
+            local okC, errC = pcall(function()
+                crowTab = PTab.create(getfenv(), PHub, "Crows", "sparkles", PCtx)
+            end)
+            if okC and crowTab and crowTab.Native then
+                crowMode = "wrapper"
+            else
+                print("[CROWS HUB FULL] PulseTab.create: " .. tostring(errC or "вернулась заглушка"))
+                crowTab = nil
+            end
+        else
+            print("[CROWS HUB FULL] экспорты Пульса не найдены (PTab/PCtx)")
+        end
     end
-    function adapter:AddSection(_, t)
-        pcall(function() crowTab:Section({ Text = tostring(t) }) end)
-        return adapter
-    end
+
+    if crowMode == "native" then
+        local adapter, current = {}, nil
+        local function ensure(title)
+            if current then return current end
+            local ok, s = pcall(nat.Section, nat, { Title = tostring(title or "Общее") })
+            if ok and s then current = s return current end
+            print("[CROWS HUB FULL] Section err: " .. tostring(s))
+            return nil
+        end
+        function adapter:AddSection(_, t)
+            current = nil
+            ensure(t)
+            return adapter
+        end
+        function adapter:AddToggle(_, id, o)
+            o = o or {}
+            local proxy = {}
+            local s = ensure()
+            if s then
+                local ok, err = pcall(s.Toggle, s, {
+                    Text = o.Title or tostring(id),
+                    Desc = o.Description,
+                    Default = o.Default == true,
+                    Callback = function(v)
+                        if o.Callback then pcall(o.Callback, v) end
+                        if proxy._oc then pcall(proxy._oc, v) end
+                    end
+                })
+                if not ok then print("[CROWS HUB FULL] Toggle err: " .. tostring(err)) end
+            end
+            function proxy:OnChanged(_, f) proxy._oc = f return proxy end
+            return proxy
+        end
+        function adapter:AddSlider(_, id, o)
+            o = o or {}
+            local s = ensure()
+            if s then
+                local ok, err = pcall(s.Slider, s, {
+                    Text = o.Title or tostring(id),
+                    Min = tonumber(o.Min) or 0,
+                    Max = tonumber(o.Max) or 100,
+                    Default = tonumber(o.Default) or 0,
+                    Decimals = tonumber(o.Rounding) or 0,
+                    Callback = o.Callback
+                })
+                if not ok then print("[CROWS HUB FULL] Slider err: " .. tostring(err)) end
+            end
+            return {}
+        end
+        function adapter:AddDropdown(_, id, o)
+            o = o or {}
+            local proxy, opts = {}, {}
+            for _, v in ipairs(o.Values or {}) do opts[#opts + 1] = { code = tostring(v), label = tostring(v) } end
+            local s = ensure()
+            if s then
+                local ok, res = pcall(s.Dropdown, s, {
+                    Text = o.Title or tostring(id),
+                    Options = opts,
+                    Default = tostring(o.Default or (o.Values and o.Values[1]) or ""),
+                    Callback = function(v) if o.Callback then pcall(o.Callback, v) end end
+                })
+                if ok and res then
+                    proxy._h = res
+                elseif not ok then
+                    print("[CROWS HUB FULL] Dropdown err: " .. tostring(res))
+                end
+            end
+            function proxy:SetValues(list)
+                local nv = {}
+                for _, v in ipairs(list or {}) do nv[#nv + 1] = { code = tostring(v), label = tostring(v) } end
+                pcall(function()
+                    if proxy._h and proxy._h.SetOptions then proxy._h:SetOptions(nv) end -- как в самом Пульсе
+                end)
+                return proxy
+            end
+            function proxy:Set(v)
+                pcall(function()
+                    if proxy._h and proxy._h.Set then proxy._h:Set(tostring(v)) end
+                    if o.Callback then o.Callback(tostring(v)) end
+                end)
+                return proxy
+            end
+            return proxy
+        end
+        function adapter:AddButton(_, a, b)
+            local o = b or a or {}
+            local s = ensure()
+            if s then
+                local ok, err = pcall(s.Button, s, {
+                    Text = o.Title or o.Text or "Кнопка",
+                    Callback = function() if o.Callback then pcall(o.Callback) end end
+                })
+                if not ok then print("[CROWS HUB FULL] Button err: " .. tostring(err)) end
+            end
+            return adapter
+        end
+        function adapter:AddInput(_, id, o)
+            o = o or {}
+            local proxy = {}
+            local s = ensure()
+            if s then
+                local ok, res = pcall(s.Keybind, s, {
+                    Text = o.Title or tostring(id),
+                    Callback = function(k)
+                        local nm = ""
+                        pcall(function() nm = k and k.Name or "" end)
+                        if o.Callback then pcall(o.Callback, nm) end
+                    end
+                })
+                if ok and res then proxy._h = res end
+            end
+            function proxy:Set(v)
+                pcall(function()
+                    if proxy._h and proxy._h.Set then proxy._h:Set(v) end
+                end)
+                return proxy
+            end
+            function proxy:Get()
+                local r = nil
+                pcall(function() if proxy._h and proxy._h.Get then r = proxy._h.Get() end end)
+                return r
+            end
+            return proxy
+        end
+        crowTab = adapter
+        print("[CROWS HUB FULL] таб Crows: нативный адаптер готов")
+    elseif crowMode == "wrapper" then
+        print("[CROWS HUB FULL] таб Crows: через PulseTab.create")
+        local adapter = {}
+        local function vals(list)
+            local r = {}
+            for _, v in ipairs(list or {}) do r[#r + 1] = { code = tostring(v), label = tostring(v) } end
+            return r
+        end
+        function adapter:AddSection(_, t)
+            pcall(function() crowTab:Section({ Text = tostring(t) }) end)
+            return adapter
+        end
     function adapter:AddToggle(_, id, o)
         o = o or {}
         local proxy = {}
@@ -53511,11 +53648,12 @@ if crowTab then
         end)
         return adapter
     end
-    Tabs.Crows, Tabs.Troll, Tabs.Other, Tabs.Main, Tabs.Combat = adapter, adapter, adapter, adapter, adapter
-else
-    -- МЁРТВЫЙ АДАПТЕР: колбэки фич выполняются (состояние инициализируется),
-    -- но UI нет — наш блок дальше НЕ падает (в прошлый раз FOV уронил всё).
-    local dead = {}
+        crowTab = adapter
+    else
+        -- МЁРТВЫЙ АДАПТЕР: колбэки фич выполняются (состояние инициализируется),
+        -- но UI нет — наш блок дальше НЕ падает (в прошлый раз FOV уронил всё).
+        Notify("Crows Hub", "Таб Crows недоступен — фичи работают без меню", nil, 6)
+        local dead = {}
     function dead:AddSection(_, _) return dead end
     function dead:AddButton(_, a, b)
         local o = b or a or {}
@@ -53550,7 +53688,9 @@ else
         function proxy:Set(_) return proxy end
         return proxy
     end
-    Tabs.Crows, Tabs.Troll, Tabs.Other, Tabs.Main, Tabs.Combat = dead, dead, dead, dead, dead
+    crowTab = dead
+end
+Tabs.Crows, Tabs.Troll, Tabs.Other, Tabs.Main, Tabs.Combat = crowTab, crowTab, crowTab, crowTab, crowTab
 end
 
 -- ═══ MAIN ═══
@@ -54308,20 +54448,17 @@ if Tabs.Crows then
         Callback = function(v) SMB_H = v applySize() end
     })
 
-    -- KEYBIND: нативный кейбинд Пульса (сохраняется в его конфиг)
+    -- KEYBIND: через наш адаптер (внутри — нативный tab:Keybind Пульса)
     local shootKeyName = ""
     Tabs.Crows:AddSection("⌨ Кейбинд: Shoot Murderer")
-    local kbHandle = nil
-    pcall(function()
-        kbHandle = crowTab:Keybind({
-            Text = "Клавиша выстрела",
-            Callback = function(key)
-                shootKeyName = key and key.Name or ""
-                Notify("Keybind", key and ("Выстрел по клавише: " .. key.Name) or "Клавиша убрана", nil, 2)
-            end
-        })
-    end)
-    pcall(function() -- восстановить сохранённую клавишу из конфига Пульса
+    local kbHandle = Tabs.Crows:AddInput("ShootKey", {
+        Title = "Клавиша выстрела",
+        Callback = function(keyName)
+            shootKeyName = keyName or ""
+            Notify("Keybind", shootKeyName ~= "" and ("Выстрел по клавише: " .. shootKeyName) or "Клавиша убрана", nil, 2)
+        end
+    })
+    pcall(function() -- восстановить сохранённую клавишу (если адаптер умеет Get)
         local savedKey = kbHandle and kbHandle.Get and kbHandle.Get()
         if savedKey and savedKey.Name then shootKeyName = savedKey.Name end
     end)
