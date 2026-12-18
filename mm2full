@@ -53450,12 +53450,12 @@ do
             print("[CROWS HUB FULL] Section err: " .. tostring(s))
             return nil
         end
-        function adapter:AddSection(_, t)
+        function adapter:AddSection(t)
             current = nil
             ensure(t)
             return adapter
         end
-        function adapter:AddToggle(_, id, o)
+        function adapter:AddToggle(id, o)
             o = o or {}
             local proxy = {}
             local s = ensure()
@@ -53471,10 +53471,10 @@ do
                 })
                 if not ok then print("[CROWS HUB FULL] Toggle err: " .. tostring(err)) end
             end
-            function proxy:OnChanged(_, f) proxy._oc = f return proxy end
+            function proxy:OnChanged(f) proxy._oc = f return proxy end
             return proxy
         end
-        function adapter:AddSlider(_, id, o)
+        function adapter:AddSlider(id, o)
             o = o or {}
             local s = ensure()
             if s then
@@ -53490,7 +53490,7 @@ do
             end
             return {}
         end
-        function adapter:AddDropdown(_, id, o)
+        function adapter:AddDropdown(id, o)
             o = o or {}
             local proxy, opts = {}, {}
             for _, v in ipairs(o.Values or {}) do opts[#opts + 1] = { code = tostring(v), label = tostring(v) } end
@@ -53525,7 +53525,7 @@ do
             end
             return proxy
         end
-        function adapter:AddButton(_, a, b)
+        function adapter:AddButton(a, b)
             local o = b or a or {}
             local s = ensure()
             if s then
@@ -53537,7 +53537,7 @@ do
             end
             return adapter
         end
-        function adapter:AddInput(_, id, o)
+        function adapter:AddInput(id, o)
             o = o or {}
             local proxy = {}
             local s = ensure()
@@ -53575,11 +53575,11 @@ do
             for _, v in ipairs(list or {}) do r[#r + 1] = { code = tostring(v), label = tostring(v) } end
             return r
         end
-        function adapter:AddSection(_, t)
+        function adapter:AddSection(t)
             pcall(function() crowTab:Section({ Text = tostring(t) }) end)
             return adapter
         end
-    function adapter:AddToggle(_, id, o)
+    function adapter:AddToggle(id, o)
         o = o or {}
         local proxy = {}
         pcall(function()
@@ -53593,10 +53593,10 @@ do
                 end
             })
         end)
-        function proxy:OnChanged(_, f) proxy._oc = f return proxy end
+        function proxy:OnChanged(f) proxy._oc = f return proxy end
         return proxy
     end
-    function adapter:AddSlider(_, id, o)
+    function adapter:AddSlider(id, o)
         o = o or {}
         local handle = nil
         pcall(function()
@@ -53611,7 +53611,7 @@ do
         end)
         return handle or {}
     end
-    function adapter:AddDropdown(_, id, o)
+    function adapter:AddDropdown(id, o)
         o = o or {}
         local handle, proxy = nil, {}
         pcall(function()
@@ -53634,7 +53634,7 @@ do
         end
         return proxy
     end
-    function adapter:AddButton(_, a, b)
+    function adapter:AddButton(a, b)
         local o = b or a or {}
         pcall(function()
             crowTab:Button({
@@ -53644,7 +53644,7 @@ do
         end)
         return adapter
     end
-    function adapter:AddInput(_, id, o)
+    function adapter:AddInput(id, o)
         o = o or {}
         pcall(function()
             crowTab:Keybind({
@@ -53662,33 +53662,33 @@ do
         -- но UI нет — наш блок дальше НЕ падает (в прошлый раз FOV уронил всё).
         Notify("Crows Hub", "Таб Crows недоступен — фичи работают без меню", nil, 6)
         local dead = {}
-    function dead:AddSection(_, _) return dead end
-    function dead:AddButton(_, a, b)
+    function dead:AddSection(_) return dead end
+    function dead:AddButton(a, b)
         local o = b or a or {}
         if o.Callback then task.spawn(o.Callback) end
         return dead
     end
-    function dead:AddInput(_, _, o)
+    function dead:AddInput(id, o)
         o = o or {}
         if o.Callback then task.spawn(o.Callback, "") end
         return dead
     end
-    function dead:AddToggle(_, _, o)
+    function dead:AddToggle(id, o)
         o = o or {}
         if o.Callback then task.spawn(o.Callback, o.Default == true) end
         local proxy = {}
-        function proxy:OnChanged(_, f)
+        function proxy:OnChanged(f)
             if f then task.spawn(f, o.Default == true) end
             return proxy
         end
         return proxy
     end
-    function dead:AddSlider(_, _, o)
+    function dead:AddSlider(id, o)
         o = o or {}
         if o.Callback then task.spawn(o.Callback, tonumber(o.Default) or 0) end
         return dead
     end
-    function dead:AddDropdown(_, _, o)
+    function dead:AddDropdown(id, o)
         o = o or {}
         if o.Callback then task.spawn(o.Callback, tostring(o.Default or "")) end
         local proxy = {}
